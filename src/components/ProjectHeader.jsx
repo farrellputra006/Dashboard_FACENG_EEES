@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, ChevronDown, Check, UploadCloud, Calendar, RefreshCw } from 'lucide-react';
+import { Download, ChevronDown, Check, UploadCloud, Calendar, RefreshCw, Trash2 } from 'lucide-react';
 import { downloadProgressTemplate } from '../utils/fileImporter';
 import { useAuth } from '../context/AuthContext';
 
@@ -34,7 +34,7 @@ export default function ProjectHeader({
             <span className="text-slate-300">•</span>
             <span className="font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100/80">{selectedWeek}</span>
             <span className="text-slate-300">•</span>
-            <span className="text-slate-500">Cutoff: {project.cutoffDate || "29 Aug 2025, 14:30 WITA"}</span>
+            <span className="text-slate-500">Cutoff: {project.cutoffDate || '-'}</span>
             <span className="text-slate-300">•</span>
             <span className="font-mono text-slate-500">{project.code || 'EE-BGC-55'}</span>
           </p>
@@ -129,6 +129,19 @@ export default function ProjectHeader({
             >
               <Download className="w-3.5 h-3.5 text-white" />
               <span>Export PDF</span>
+            </button>
+          )}
+
+          {/* 5. Delete Project Button (Khusus Admin & Project Control) */}
+          {canMutate && onOpenDeleteModal && project?.id !== 'proj-none' && (
+            <button
+              type="button"
+              onClick={onOpenDeleteModal}
+              className="h-9 sm:h-10 px-3 inline-flex items-center gap-1.5 bg-white hover:bg-rose-50 text-rose-600 hover:text-rose-700 font-semibold text-xs sm:text-sm rounded-xl border border-rose-200/90 hover:border-rose-300 shadow-xs transition-all whitespace-nowrap"
+              title="Hapus Proyek Ini Beserta Seluruh Data Progres"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Hapus Proyek</span>
             </button>
           )}
         </div>

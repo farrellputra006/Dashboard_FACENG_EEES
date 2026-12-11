@@ -5,6 +5,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import LoginPage from './components/LoginPage';
 import DashboardView from './components/DashboardView';
 import GlobalTopLoader from './components/GlobalTopLoader';
+import RawDataConverterPage from './components/RawDataConverterPage';
 
 export default function App() {
   return (
@@ -13,6 +14,14 @@ export default function App() {
         <GlobalTopLoader />
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/raw-data-converter"
+            element={
+              <ProtectedRoute>
+                <RawDataConverterPage />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/"
             element={

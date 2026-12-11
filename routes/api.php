@@ -8,7 +8,10 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProjectAttachmentController;
 use App\Http\Controllers\ProjectDocumentController;
 use App\Http\Controllers\ProjectScheduleController;
+use App\Http\Controllers\ProjectSearchController;
+use App\Http\Controllers\RawDataConverterController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\WbsBreakdownController;
 
 /*
 |--------------------------------------------------------------------------
@@ -31,6 +34,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('api.logout');
 
     // Project Control Dashboard Endpoints
+    Route::get('/search-projects', [ProjectSearchController::class, 'live'])->name('api.search-projects');
     Route::get('/dashboard', [DashboardController::class, 'api'])->name('api.dashboard');
     Route::get('/projects', [DashboardController::class, 'index'])->name('api.projects');
     Route::post('/projects', [DashboardController::class, 'store'])->name('api.projects.store');
@@ -83,4 +87,17 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/users', [UserController::class, 'store'])->name('api.users.store');
     Route::put('/users/{id}', [UserController::class, 'update'])->name('api.users.update');
     Route::delete('/users/{id}', [UserController::class, 'destroy'])->name('api.users.destroy');
+
+    // Standalone Konversi Data Mentah (Excel/CSV -> Data Siap Pakai)
+    Route::post('/raw-converter/convert', [RawDataConverterController::class, 'convert'])->name('api.raw-converter.convert');
+    Route::post('/raw-converter/export', [RawDataConverterController::class, 'export'])->name('api.raw-converter.export');
+    Route::post('/raw-converter/save', [RawDataConverterController::class, 'save'])->name('api.raw-converter.save');
+
+    // Manual Input & Upload WBS Progress Breakdown (L.1 / L.2 / L.3)
+    Route::get('/wbs-breakdown', [WbsBreakdownController::class, 'index'])->name('api.wbs-breakdown.index');
+    Route::post('/wbs-breakdown', [WbsBreakdownController::class, 'store'])->name('api.wbs-breakdown.store');
+    Route::put('/wbs-breakdown/{id}', [WbsBreakdownController::class, 'update'])->name('api.wbs-breakdown.update');
+    Route::delete('/wbs-breakdown/{id}', [WbsBreakdownController::class, 'destroy'])->name('api.wbs-breakdown.destroy');
+    Route::get('/wbs-breakdown/template', [WbsBreakdownController::class, 'downloadTemplate'])->name('api.wbs-breakdown.template');
+    Route::post('/wbs-breakdown/upload', [WbsBreakdownController::class, 'upload'])->name('api.wbs-breakdown.upload');
 });

@@ -386,8 +386,20 @@ export default function SCurveTab({ dbMetrics, project, selectedWeek, projectId,
     window.print();
   };
 
-  // Ensure active S-Curve has Plan, Actual, and Forecast populated
-  const activeSCurve = dbMetrics && dbMetrics.length > 0 ? dbMetrics : scurveData;
+  // Ensure active S-Curve uses ONLY real DB/Excel data (no fake static fallback)
+  const activeSCurve = dbMetrics && dbMetrics.length > 0 ? dbMetrics : [];
+  const hasForecastData = activeSCurve.some(
+    (d) => d.forecast !== null && d.forecast !== undefined && !Number.isNaN(Number(d.forecast))
+  );
+  const dynamicForecastSeries = activeSCurve.map((d) => ({
+    week: d.week,
+    date: d.date,
+    plan: d.plan,
+    actual: d.actual,
+    forecastTrend: d.forecast,
+    weeklyPlanGain: d.plan,
+    weeklyForecastGain: d.forecast,
+  }));
   const currentWkLabel = selectedWeek || project?.currentWeek || 'Week 12';
   const planVal = Number(project?.planProgress || 89.82).toFixed(2);
   const actVal = Number(project?.actualProgress || 93.45).toFixed(2);
@@ -670,23 +682,26 @@ export default function SCurveTab({ dbMetrics, project, selectedWeek, projectId,
                     connectNulls={false}
                   />
 
-                  {/* 3. Forecast Line (Dashed Amber/Orange) */}
-                  <Line
-                    type="monotone"
-                    dataKey="forecast"
-                    name="CUM FORECAST PROGRESS"
-                    stroke="#f59e0b"
-                    strokeWidth={2.5}
-                    strokeDasharray="5 5"
-                    dot={{ r: 3, fill: '#f59e0b' }}
-                    connectNulls={true}
-                  />
+                  {/* 3. Forecast Line (Dashed Amber/Orange) — Hanya muncul jika ada data forecast dari Excel */}
+                  {hasForecastData && (
+                    <Line
+                      type="monotone"
+                      dataKey="forecast"
+                      name="CUM FORECAST PROGRESS"
+                      stroke="#f59e0b"
+                      strokeWidth={2.5}
+                      strokeDasharray="5 5"
+                      dot={{ r: 3, fill: '#f59e0b' }}
+                      connectNulls={true}
+                    />
+                  )}
                 </LineChart>
               </ResponsiveContainer>
             </div>
           </div>
 
-          {/* DIAGRAM 2: Diagram Forecast (Completion & Lookahead Forecast Analysis) */}
+          {/* DIAGRAM 2: Diagram Forecast — Hanya muncul jika proyek memiliki data forecast valid dari Excel */}
+          {hasForecastData && (
           <div className="bg-white rounded-2xl p-6 border border-slate-200/90 shadow-sm space-y-6">
             {/* Header & View Switcher */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
@@ -796,7 +811,7 @@ export default function SCurveTab({ dbMetrics, project, selectedWeek, projectId,
             <div className="h-[360px] w-full relative pt-2">
               {forecastViewMode === 'cumulative' ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={forecastDetailedSeries} margin={{ top: 25, right: 35, left: 10, bottom: 20 }}>
+                  <ComposedChart data={dynamicForecastSeries} margin={{ top: 25, right: 35, left: 10, bottom: 20 }}>
                     <defs>
                       <linearGradient id="forecastBand" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.15} />
@@ -925,7 +940,7 @@ export default function SCurveTab({ dbMetrics, project, selectedWeek, projectId,
               ) : (
                 /* Weekly Velocity View (Bar Chart) */
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={forecastDetailedSeries} margin={{ top: 25, right: 35, left: 10, bottom: 20 }}>
+                  <ComposedChart data={dynamicForecastSeries} margin={{ top: 25, right: 35, left: 10, bottom: 20 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
                     <XAxis
                       dataKey="week"
@@ -1028,10 +1043,10 @@ export default function SCurveTab({ dbMetrics, project, selectedWeek, projectId,
                   <span className="text-blue-700 font-bold font-mono">100.00%</span>
                 </div>
                 <div className="font-bold text-blue-900">Contractual COD</div>
-                <div className="text-[11px] text-blue-700 mt-0.5">Official Baseline Target</div>
               </div>
             </div>
           </div>
+          )}
 
           {/* S-Curve Data Table (Horizontal from W-28 to W-46 / Current Week) */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">

@@ -16,7 +16,7 @@ import {
   MapPin,
   FileCheck2
 } from 'lucide-react';
-import { parseUploadedProgressFile, downloadProgressTemplate } from '../utils/fileImporter';
+import { downloadProgressTemplate } from '../utils/fileImporter';
 import { apiRequest } from '../utils/api';
 
 export default function CreateProjectModal({ isOpen, onClose, onProjectCreated }) {
@@ -24,27 +24,29 @@ export default function CreateProjectModal({ isOpen, onClose, onProjectCreated }
 
   const [activeTab, setActiveTab] = useState('upload'); // 'upload' | 'form'
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isParsingFile, setIsParsingFile] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Form State
+  // Form State (tanpa nilai dummy karangan)
   const [projectCode, setProjectCode] = useState('');
   const [projectName, setProjectName] = useState('');
-  const [contractorName, setContractorName] = useState('PT Energy Equity Engineering');
-  const [location, setLocation] = useState('Sengkang - Sulawesi Selatan');
-  const [contractValue, setContractValue] = useState('18500000000');
+  const [contractorName, setContractorName] = useState('');
+  const [location, setLocation] = useState('');
+  const [contractValue, setContractValue] = useState('');
   const [currentWeek, setCurrentWeek] = useState('Week 1');
-  const [planCum, setPlanCum] = useState('15.00');
-  const [actCum, setActCum] = useState('16.50');
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [cutoffDate, setCutoffDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [planCum, setPlanCum] = useState('0.00');
+  const [actCum, setActCum] = useState('0.00');
+  const [startDate, setStartDate] = useState('');
+  const [cutoffDate, setCutoffDate] = useState('');
 
   // Uploaded File state
   const [dragActive, setDragActive] = useState(false);
   const [selectedFileMeta, setSelectedFileMeta] = useState(null);
+  const [rawFile, setRawFile] = useState(null);
   const [parsedRows, setParsedRows] = useState([]);
   const fileInputRef = useRef(null);
 
-  // File parsing handler
+  // Unified File parsing handler using Backend SpreadsheetReader + RawDataTransformer
   const handleProcessFile = async (file) => {
     setErrorMsg('');
     if (!file) return;
@@ -54,45 +56,77 @@ export default function CreateProjectModal({ isOpen, onClose, onProjectCreated }
       return;
     }
 
-    try {
-      const parsed = await parseUploadedProgressFile(file);
-      setSelectedFileMeta({
-        name: parsed.fileName,
-        size: parsed.fileSize,
-        rowCount: parsed.rows.length,
-      });
-      setParsedRows(parsed.rows);
+    setRawFile(file);
+    setIsParsingFile(true);
 
-      // Auto-suggest project name from filename if not yet set
-      if (!projectName) {
-        const cleanName = file.name
-          .replace(/\.(xlsx|xls|csv)$/i, '')
-          .replace(/[_-]/g, ' ')
-          .replace(/\b\w/g, (c) => c.toUpperCase());
-        setProjectName(cleanName);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('auto_save', '0');
+
+      const res = await apiRequest('/api/raw-converter/convert', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Gagal membaca file Excel/CSV.');
       }
 
-      // Auto-suggest project code if not yet set
+      const readyRows = data.ready_rows || [];
+      setSelectedFileMeta({
+        name: file.name,
+        size: (file.size / 1024).toFixed(1) + ' KB',
+        rowCount: readyRows.length,
+        targetType: data.target_type,
+      });
+      setParsedRows(readyRows);
+
+      // Populate metadata from SUMMARY!B3, SUMMARY!E6, SUMMARY!E7
+      const meta = data.metadata || {};
+      const excelProjName = meta.project_name || '';
+      if (excelProjName) {
+        setProjectName(excelProjName);
+      } else if (!projectName) {
+        setProjectName(file.name.replace(/\.(xlsx|xls|csv)$/i, '').replace(/[_-]+/g, ' '));
+      }
+
       if (!projectCode) {
-        const cleanName = file.name.replace(/\.(xlsx|xls|csv)$/i, '');
-        const initials = cleanName
+        const src = excelProjName || file.name.replace(/\.(xlsx|xls|csv)$/i, '');
+        const initials = src
           .split(/[\s_-]+/)
           .filter(Boolean)
           .map((w) => w[0].toUpperCase())
-          .slice(0, 3)
+          .slice(0, 4)
           .join('');
         setProjectCode((initials || 'PRJ') + '-' + Math.floor(10 + Math.random() * 90));
       }
 
-      // Auto-calculate cumulative plan & actual from parsed WBS rows
-      const totalPlan = parsed.rows.reduce((acc, r) => acc + (r.cumulative?.plan || 0), 0);
-      const totalAct = parsed.rows.reduce((acc, r) => acc + (r.cumulative?.actual || 0), 0);
-      if (totalPlan > 0 || totalAct > 0) {
+      if (meta.report_date) {
+        setCutoffDate(meta.report_date);
+      }
+      if (meta.week_label) {
+        setCurrentWeek(meta.week_label);
+      }
+
+      if (data.summary_total) {
+        const st = data.summary_total;
+        const pVal = Number(st.monthly_plan > 0 ? st.monthly_plan : st.weekly_plan || 0);
+        const aVal = Number(st.monthly_actual > 0 ? st.monthly_actual : st.weekly_actual || 0);
+        setPlanCum(pVal.toFixed(2));
+        setActCum(aVal.toFixed(2));
+      } else if (readyRows.length > 0) {
+        const totalPlan = readyRows.reduce((acc, r) => acc + Number(r.cum_plan || 0), 0);
+        const totalAct = readyRows.reduce((acc, r) => acc + Number(r.cum_actual || 0), 0);
         setPlanCum(Math.min(100, totalPlan).toFixed(2));
         setActCum(Math.min(100, totalAct).toFixed(2));
       }
     } catch (err) {
-      setErrorMsg(err.message || 'Gagal memproses file. Pastikan format kolom sesuai template.');
+      setRawFile(null);
+      setErrorMsg(err.message || 'Gagal memproses file Excel/CSV.');
+    } finally {
+      setIsParsingFile(false);
     }
   };
 
@@ -136,16 +170,45 @@ export default function CreateProjectModal({ isOpen, onClose, onProjectCreated }
 
     setIsSubmitting(true);
     try {
+      if (rawFile) {
+        // Unified Upload Path: send directly to RawDataConverterController (SpreadsheetReader + RawDataTransformer)
+        const formData = new FormData();
+        formData.append('file', rawFile);
+        formData.append('auto_save', '1');
+        if (currentWeek.trim()) formData.append('week_label', currentWeek.trim());
+
+        const res = await apiRequest('/api/raw-converter/convert', {
+          method: 'POST',
+          body: formData,
+        });
+        const convResult = await res.json();
+        if (!res.ok || !convResult.success) {
+          throw new Error(convResult.message || 'Gagal menyimpan data Excel ke database.');
+        }
+
+        // Fetch updated projects list so Sidebar selects the newly imported project immediately
+        const projRes = await apiRequest('/api/projects');
+        const projJson = await projRes.json();
+        const allProjects = projJson.projects || projJson.data || (Array.isArray(projJson) ? projJson : []);
+        const targetProj = allProjects.find((p) => Number(p.id) === Number(convResult.target_project_id)) || allProjects[allProjects.length - 1];
+
+        if (onProjectCreated && targetProj) {
+          onProjectCreated(targetProj, allProjects);
+        }
+        onClose();
+        return;
+      }
+
       const payload = {
         project_code: projectCode.trim().toUpperCase(),
         project_name: projectName.trim(),
-        contractor_name: contractorName.trim(),
-        location: location.trim(),
-        contract_value: parseFloat(contractValue) || 15000000000,
+        contractor_name: contractorName.trim() || null,
+        location: location.trim() || null,
+        contract_value: contractValue ? parseFloat(contractValue) : null,
         currency: 'IDR',
         current_week: currentWeek.trim() || 'Week 1',
-        start_date: startDate,
-        cutoff_date: cutoffDate,
+        start_date: startDate || null,
+        cutoff_date: cutoffDate || null,
         plan_cumulative: parseFloat(planCum) || 0,
         actual_cumulative: parseFloat(actCum) || 0,
         rows: parsedRows.length > 0 ? parsedRows : null,
@@ -162,7 +225,6 @@ export default function CreateProjectModal({ isOpen, onClose, onProjectCreated }
         throw new Error(result.message || 'Gagal menyimpan proyek baru ke database.');
       }
 
-      // Notify parent component to update projects list & select the new project
       if (onProjectCreated) {
         onProjectCreated(result.project, result.projects);
       }

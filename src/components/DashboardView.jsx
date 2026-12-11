@@ -22,8 +22,8 @@ import {
   transformSubcontractors,
   transformHseReport
 } from '../utils/laravelAdapter';
-import { apiRequest } from '../utils/api';
-import { CheckCircle2 } from 'lucide-react';
+import { apiRequest, getToken, getBaseApiUrl } from '../utils/api';
+import { CheckCircle2, AlertTriangle, Download, X, Search } from 'lucide-react';
 
 export default function DashboardView() {
   // Check for pre-injected data from Laravel Blade View (window.__LARAVEL_DATABASE_DATA__)
@@ -40,15 +40,83 @@ export default function DashboardView() {
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedWeek, setSelectedWeek] = useState('Week 12');
   const [availableWeeks, setAvailableWeeks] = useState(['Week 10', 'Week 11', 'Week 12']);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('search') || '';
+    }
+    return '';
+  });
+  const [activeSearchFilter, setActiveSearchFilter] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return (new URLSearchParams(window.location.search).get('search') || '').trim();
+    }
+    return '';
+  });
   const [isDelayedDemo, setIsDelayedDemo] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false);
   const [isDeleteProjectOpen, setIsDeleteProjectOpen] = useState(false);
   const [successNotification, setSuccessNotification] = useState(null);
+  const [rawConverterFlash, setRawConverterFlash] = useState(null);
+  const [isSkippedModalOpen, setIsSkippedModalOpen] = useState(false);
   const [isFetchingWeek, setIsFetchingWeek] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Check for auto-save flash message from RawDataConverterPage
+  useEffect(() => {
+    try {
+      const rawFlash = sessionStorage.getItem('raw_converter_flash');
+      if (rawFlash) {
+        sessionStorage.removeItem('raw_converter_flash');
+        const parsed = JSON.parse(rawFlash);
+        setRawConverterFlash(parsed);
+        if (parsed.target_project_id) {
+          setSelectedProjectId(`proj-${parsed.target_project_id}`);
+        }
+        if (parsed.target_week) {
+          setSelectedWeek(parsed.target_week);
+        }
+        setRefreshKey((k) => k + 1);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleDownloadCleanedExcel = async () => {
+    if (!rawConverterFlash?.ready_rows?.length) return;
+    try {
+      const token = getToken();
+      const baseUrl = getBaseApiUrl();
+      const res = await fetch(`${baseUrl}/api/raw-converter/export`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/octet-stream',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          rows: rawConverterFlash.ready_rows,
+          target_type: rawConverterFlash.target_type,
+          format: 'xlsx',
+        }),
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `FACENG_Cleaned_${rawConverterFlash.target_type}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      // ignore
+    }
+  };
 
   // Database eager loaded records
   const [dbRelations, setDbRelations] = useState(() => {
@@ -82,7 +150,8 @@ export default function DashboardView() {
     }
     const rawId = currentProject.rawId || currentProject.id?.replace('proj-', '');
     if (!rawId) return;
-    const apiUrl = `/api/dashboard?project_id=${rawId}${selectedWeek ? `&week=${encodeURIComponent(selectedWeek)}` : ''}`;
+    const searchParam = activeSearchFilter ? `&search=${encodeURIComponent(activeSearchFilter)}` : '';
+    const apiUrl = `/api/dashboard?project_id=${rawId}${selectedWeek ? `&week=${encodeURIComponent(selectedWeek)}` : ''}${searchParam}`;
 
     setIsFetchingWeek(true);
     const controller = new AbortController();
@@ -96,18 +165,17 @@ export default function DashboardView() {
       })
       .then((json) => {
         const payload = json.data || json;
-        if (payload?.projects && payload.projects.length > 0) {
+        if (payload?.projects) {
           setProjectsList(payload.projects.map(transformProject));
         }
         if (payload?.available_weeks && payload.available_weeks.length > 0) {
           setAvailableWeeks(payload.available_weeks);
         }
-        if (payload?.selected_week) {
-          // Sync if different
-        }
-        if (payload?.selected_project) {
+        if (payload?.selected_project !== undefined) {
           setDbRelations(payload.selected_project);
-          setDataSource(`MySQL Database (${payload.selected_week || selectedWeek})`);
+          if (payload.selected_project) {
+            setDataSource(`MySQL Database (${payload.selected_week || selectedWeek})`);
+          }
         }
       })
       .catch((err) => {
@@ -120,7 +188,7 @@ export default function DashboardView() {
       });
 
     return () => controller.abort();
-  }, [selectedProjectId, selectedWeek, refreshKey]);
+  }, [selectedProjectId, selectedWeek, refreshKey, activeSearchFilter]);
 
   // Transformed child data from MySQL for the selected week
   const dynamicWbsRows = dbRelations?.wbs_categories ? transformWbsCategories(dbRelations.wbs_categories) : null;
@@ -297,6 +365,28 @@ export default function DashboardView() {
             currentProjectId={currentProject.rawId || currentProject.id}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
+            onSubmitGlobalSearch={(q) => {
+              const trimmed = (q || '').trim();
+              setActiveSearchFilter(trimmed);
+              if (typeof window !== 'undefined') {
+                const url = new URL(window.location.href);
+                if (trimmed) {
+                  url.searchParams.set('search', trimmed);
+                } else {
+                  url.searchParams.delete('search');
+                }
+                window.history.replaceState({}, '', url.toString());
+              }
+            }}
+            onClearGlobalSearch={() => {
+              setSearchQuery('');
+              setActiveSearchFilter('');
+              if (typeof window !== 'undefined') {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('search');
+                window.history.replaceState({}, '', url.toString());
+              }
+            }}
             onOpenCreateProject={() => setIsCreateProjectOpen(true)}
             onQuickJump={(targetProjectId, targetSectionKey) => {
               if (targetProjectId) {
@@ -308,6 +398,8 @@ export default function DashboardView() {
                 );
                 if (target) {
                   setSelectedProjectId(target.id);
+                } else {
+                  setSelectedProjectId(`proj-${targetProjectId}`);
                 }
               }
               if (targetSectionKey) {
@@ -315,6 +407,89 @@ export default function DashboardView() {
               }
             }}
           />
+
+          {/* Active Global Search Filter Banner */}
+          {activeSearchFilter && (
+            <div className="px-4 py-3 bg-indigo-50/90 border border-indigo-200 text-indigo-900 rounded-2xl text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs animate-fadeIn">
+              <div className="flex items-center gap-2">
+                <Search className="w-4 h-4 text-indigo-600 shrink-0" />
+                <span>
+                  Menampilkan hasil pencarian untuk: <strong className="font-bold text-indigo-950">"{activeSearchFilter}"</strong>
+                </span>
+                <span className="text-[11px] text-indigo-600 bg-white px-2 py-0.5 rounded-full border border-indigo-200 font-semibold">
+                  {projectsList.length} Proyek Cocok
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setActiveSearchFilter('');
+                  if (typeof window !== 'undefined') {
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete('search');
+                    window.history.replaceState({}, '', url.toString());
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-white hover:bg-indigo-100/70 border border-indigo-200 text-indigo-700 font-bold text-[11px] transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Reset Pencarian</span>
+              </button>
+            </div>
+          )}
+
+          {/* Raw Data Converter Auto-Sync Flash Banner */}
+          {rawConverterFlash && (
+            <div className="p-4 bg-blue-50/90 border border-blue-200 text-blue-900 rounded-2xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-fadeIn">
+              <div className="flex items-start sm:items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5 sm:mt-0" />
+                <div>
+                  <span className="font-bold">
+                    {rawConverterFlash.saved_count} baris data siap pakai berhasil dikonversi &amp; disinkronkan ke database
+                  </span>
+                  {rawConverterFlash.synced_modules?.length > 0 && (
+                    <span className="text-blue-700 block sm:inline sm:ml-1.5">
+                      ({rawConverterFlash.synced_modules.join(', ')})
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {rawConverterFlash.skipped_rows?.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsSkippedModalOpen(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold text-[11px] transition-colors"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Lihat {rawConverterFlash.skipped_rows.length} Baris Bermasalah</span>
+                  </button>
+                )}
+
+                {rawConverterFlash.ready_rows?.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadCleanedExcel}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-blue-200 text-blue-700 font-bold text-[11px] transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Excel Bersih</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setRawConverterFlash(null)}
+                  className="text-blue-600 hover:text-blue-900 text-xs font-bold px-1"
+                  aria-label="Tutup notifikasi"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Success Notification Banner */}
           {successNotification && (
@@ -355,7 +530,12 @@ export default function DashboardView() {
                 project={currentProject}
                 wbsRows={dynamicWbsRows}
                 hseData={dynamicHse}
+                selectedWeek={selectedWeek}
                 onNavigateTab={(tab) => setActiveTab(tab)}
+                onWbsChanged={(msg) => {
+                  if (msg) setSuccessNotification(msg);
+                  setRefreshKey((k) => k + 1);
+                }}
               />
             )}
 
@@ -412,6 +592,7 @@ export default function DashboardView() {
                 currentProject={currentProject}
                 projectsList={projectsList}
                 availableWeeks={availableWeeks}
+                globalSearch={activeSearchFilter}
               />
             )}
 
@@ -457,6 +638,57 @@ export default function DashboardView() {
         project={currentProject}
         onDeleteSuccess={handleDeleteSuccess}
       />
+
+      {/* Skipped Rows Detail Modal (from Raw Converter Auto-Sync) */}
+      {isSkippedModalOpen && rawConverterFlash?.skipped_rows?.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-fadeIn"
+          onClick={() => setIsSkippedModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full overflow-hidden flex flex-col max-h-[80vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-amber-50/70">
+              <div className="flex items-center gap-2 text-amber-900">
+                <AlertTriangle className="w-5 h-5 text-amber-600" />
+                <h3 className="text-sm font-bold">
+                  Detail Baris Bermasalah / Dilewati ({rawConverterFlash.skipped_rows.length} Baris)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSkippedModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto p-4">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 font-bold uppercase text-[10px]">
+                  <tr>
+                    <th className="py-2 px-3">Baris Excel</th>
+                    <th className="py-2 px-3">Alasan Dilewati</th>
+                    <th className="py-2 px-3">Data Mentah</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rawConverterFlash.skipped_rows.map((skip, idx) => (
+                    <tr key={idx}>
+                      <td className="py-2 px-3 font-mono font-bold text-amber-700">#{skip.row_number}</td>
+                      <td className="py-2 px-3 font-semibold text-rose-700">{skip.reason}</td>
+                      <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                        {JSON.stringify(skip.raw_data)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

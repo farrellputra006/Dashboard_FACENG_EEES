@@ -92,6 +92,15 @@ class NextWeekPlanController extends Controller
             $query->where('week', trim($week));
         }
 
+        $search = $request->query('search') ?? $request->query('q');
+        if ($search && trim((string) $search) !== '') {
+            $searchService = app(\App\Services\ProjectSearchService::class);
+            $keywords = $searchService->parseKeywords((string) $search);
+            if (!empty($keywords)) {
+                $searchService->applyKeywordFilter($query, $keywords, ['task_description', 'pic', 'week']);
+            }
+        }
+
         $plans = $query->orderBy('is_completed', 'asc')
             ->orderBy('id', 'asc')
             ->get();

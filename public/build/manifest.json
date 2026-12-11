@@ -8,12 +8,12 @@
     "src": "src/assets/images/logo-skkmigas.png"
   },
   "src/main.jsx": {
-    "file": "assets/main-BDtAMMq7.js",
+    "file": "assets/main-BSdE33Y8.js",
     "name": "main",
     "src": "src/main.jsx",
     "isEntry": true,
     "css": [
-      "assets/main-DfO3kBAP.css"
+      "assets/main-BVelRTCq.css"
     ],
     "assets": [
       "assets/logo-skkmigas-C7oDeSYq.png",

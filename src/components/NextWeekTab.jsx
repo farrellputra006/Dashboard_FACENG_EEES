@@ -25,7 +25,8 @@ export default function NextWeekTab({
   projectId = 1,
   currentProject,
   projectsList = [],
-  availableWeeks = []
+  availableWeeks = [],
+  globalSearch = ''
 }) {
   const { user } = useAuth();
   const isViewer = user?.role === 'viewer';
@@ -70,7 +71,8 @@ export default function NextWeekTab({
     if (!rawId) return;
     setLoading(true);
     try {
-      const res = await apiRequest(`/api/next-week-plans?project_id=${rawId}&week=${encodeURIComponent(selectedWeek)}`, {
+      const searchParam = globalSearch && globalSearch.trim() ? `&search=${encodeURIComponent(globalSearch.trim())}` : '';
+      const res = await apiRequest(`/api/next-week-plans?project_id=${rawId}&week=${encodeURIComponent(selectedWeek)}${searchParam}`, {
         method: 'GET',
       });
       const data = await res.json();
@@ -84,7 +86,7 @@ export default function NextWeekTab({
     } finally {
       setLoading(false);
     }
-  }, [rawId, selectedWeek]);
+  }, [rawId, selectedWeek, globalSearch]);
 
   useEffect(() => {
     fetchPlans();

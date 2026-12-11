@@ -166,8 +166,9 @@ export async function parseUploadedProgressFile(file) {
             return isNaN(num) ? defaultVal : num;
           };
 
-          const itemDesc = findVal(['description', 'item', 'activity', 'pekerjaan']) || `Item ${index + 1}`;
-          const code = findVal(['wbs', 'code', 'kode']) || `WBS-${index + 1}`;
+          const itemDesc = findVal(['description', 'item', 'activity', 'pekerjaan']);
+          const code = findVal(['wbs', 'code', 'kode']) || '';
+          if (!itemDesc) return null;
           const no = findVal(['no', 'nomor', 'id']) || String(index + 1);
           const weight = parseNum(findVal(['weight', 'bobot', 'factor']), 0);
 

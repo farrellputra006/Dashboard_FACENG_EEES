@@ -22,6 +22,7 @@ import {
   CheckCheck
 } from 'lucide-react';
 import { apiRequest } from '../utils/api';
+import LiveSearchBox from './LiveSearchBox';
 
 const READ_STORAGE_KEY = 'faceng_read_notification_ids';
 
@@ -30,6 +31,8 @@ export default function TopBar({
   currentProjectId,
   searchQuery,
   onSearchChange,
+  onSubmitGlobalSearch,
+  onClearGlobalSearch,
   onOpenCreateProject,
   onQuickJump
 }) {
@@ -199,30 +202,14 @@ export default function TopBar({
 
       {/* Right: Search, Quick Actions & Notification Bell */}
       <div className="flex items-center gap-2.5">
-        {/* Search Bar */}
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Cari pekerjaan, dokumen..."
-            className="w-full bg-white border border-slate-200/80 rounded-2xl pl-10 pr-4 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-xs transition-all"
-          />
-        </div>
-
-        {/* Upload Project Button */}
-        {onOpenCreateProject && (
-          <button
-            type="button"
-            onClick={onOpenCreateProject}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-2xl shadow-xs transition-all whitespace-nowrap hover:shadow-sm"
-            title="Upload atau Tambah Proyek Baru"
-          >
-            <FolderPlus className="w-4 h-4" />
-            <span className="hidden sm:inline">Upload Proyek</span>
-          </button>
-        )}
+        {/* Search Engine Bar (Live Search + Global Filter) */}
+        <LiveSearchBox
+          searchQuery={searchQuery}
+          onSearchChange={onSearchChange}
+          onSubmitGlobalSearch={onSubmitGlobalSearch}
+          onClearGlobalSearch={onClearGlobalSearch}
+          onQuickJump={onQuickJump}
+        />
 
         {/* Notification Bell Container & Popover */}
         <div className="relative" ref={popoverRef}>

@@ -404,16 +404,8 @@ class ProjectScheduleController extends Controller
                 $plan = (float) $sc->cum_plan;
                 $actual = $sc->week_number <= $targetWeek ? ($sc->cum_actual !== null ? (float) $sc->cum_actual : null) : null;
                 
-                // Forecast: Selalu tersedia dari minggu target ke depan (lanjutkan tren jika null)
-                $forecast = null;
-                if ($sc->week_number >= $targetWeek) {
-                    if ($sc->cum_forecast !== null) {
-                        $forecast = (float) $sc->cum_forecast;
-                    } else {
-                        $baseAct = (float) ($project->actual_cumulative ?? 93.45);
-                        $forecast = round(min(100.00, $baseAct + (($sc->week_number - $targetWeek) * 0.73)), 2);
-                    }
-                }
+                // Forecast: Hanya tampilkan jika benar-benar ada data forecast dari Excel/DB (tanpa karangan)
+                $forecast = $sc->cum_forecast !== null ? (float) $sc->cum_forecast : null;
 
                 return [
                     'week' => $sc->week_label,

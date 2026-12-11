@@ -14,6 +14,8 @@ class WbsCategory extends Model
     protected $guarded = ['id'];
 
     protected $casts = [
+        'level' => 'integer',
+        'parent_id' => 'integer',
         'weight_factor' => 'decimal:2',
         'prev_week_plan' => 'decimal:2',
         'prev_week_actual' => 'decimal:2',
@@ -22,8 +24,20 @@ class WbsCategory extends Model
         'cum_plan' => 'decimal:2',
         'cum_actual' => 'decimal:2',
         'variance' => 'decimal:2',
+        'individual_progress' => 'decimal:2',
+        'report_date' => 'date:Y-m-d',
         'sort_order' => 'integer',
     ];
+
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(WbsCategory::class, 'parent_id');
+    }
+
+    public function children(): HasMany
+    {
+        return $this->hasMany(WbsCategory::class, 'parent_id')->orderBy('sort_order', 'asc');
+    }
 
     /**
      * Relasi kembali ke Project

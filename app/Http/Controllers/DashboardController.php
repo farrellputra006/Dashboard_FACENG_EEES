@@ -12,6 +12,7 @@ use App\Models\SubcontractorPackage;
 use App\Models\WeeklyActivity;
 use App\Models\ProgressPhoto;
 use App\Models\HseReport;
+use App\Services\ProjectSearchService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -28,19 +29,36 @@ class DashboardController extends Controller
     }
 
     /**
-     * Endpoint API utama: /api/dashboard?project_id=...&week=...
+     * Endpoint API utama: /api/dashboard?project_id=...&week=...&search=...
      */
     public function api(Request $request): JsonResponse
     {
-        // 1. Ambil seluruh master proyek untuk navigasi Sidebar
-        $projects = Project::orderBy('id', 'asc')->get();
+        $rawSearch = (string) ($request->query('search') ?? $request->query('q') ?? '');
+        $searchService = app(ProjectSearchService::class);
+        $keywords = $searchService->parseKeywords($rawSearch);
+        $searchActive = !empty($keywords);
+
+        // 1. Ambil seluruh master proyek untuk navigasi Sidebar (terfilter jika search aktif)
+        $projectsQuery = Project::orderBy('id', 'asc');
+        if ($searchActive) {
+            $projectsQuery->where(function ($outer) use ($searchService, $keywords) {
+                $searchService->applyKeywordFilter($outer, $keywords, [
+                    'project_name', 'project_code', 'location', 'contractor_name', 'status', 'current_week',
+                ]);
+                $outer->orWhereHas('wbsCategories', fn ($q) => $searchService->applyKeywordFilter($q, $keywords, ['code', 'name']))
+                      ->orWhereHas('weeklyActivities', fn ($q) => $searchService->applyKeywordFilter($q, $keywords, ['description', 'discipline']))
+                      ->orWhereHas('nextWeekPlans', fn ($q) => $searchService->applyKeywordFilter($q, $keywords, ['task_description', 'pic']))
+                      ->orWhereHas('schedules', fn ($q) => $searchService->applyKeywordFilter($q, $keywords, ['task_name']));
+            });
+        }
+        $projects = $projectsQuery->get();
 
         // 2. Ambil ID proyek terpilih
         $requestedProjectId = $request->query('project_id');
         $selectedProject = null;
 
         if ($requestedProjectId) {
-            $selectedProject = Project::find($requestedProjectId);
+            $selectedProject = $projects->firstWhere('id', (int) $requestedProjectId);
         }
         if (!$selectedProject) {
             $selectedProject = $projects->first();
@@ -48,9 +66,15 @@ class DashboardController extends Controller
 
         if (!$selectedProject) {
             return response()->json([
-                'success' => false,
-                'message' => 'No project found in database.',
-            ], 404);
+                'success' => true,
+                'source' => 'MySQL Database',
+                'search_active' => $searchActive,
+                'search_query' => trim($rawSearch),
+                'projects' => [],
+                'selected_project' => null,
+                'selected_week' => $request->query('week') ?: 'Week 12',
+                'available_weeks' => ['Week 10', 'Week 11', 'Week 12'],
+            ], 200);
         }
 
         // 3. Ambil daftar minggu yang tersedia untuk proyek ini
@@ -99,12 +123,14 @@ class DashboardController extends Controller
         }
 
         // 6. Muat WBS Categories untuk minggu terpilih
-        $wbsCategories = WbsCategory::where('project_id', $selectedProject->id)
-            ->where('week_label', $requestedWeek)
-            ->orderBy('sort_order', 'asc')
-            ->get();
+        $wbsQuery = WbsCategory::where('project_id', $selectedProject->id)
+            ->where('week_label', $requestedWeek);
+        if ($searchActive) {
+            $searchService->applyKeywordFilter($wbsQuery, $keywords, ['code', 'name', 'week_label']);
+        }
+        $wbsCategories = $wbsQuery->orderBy('sort_order', 'asc')->get();
 
-        if ($wbsCategories->isEmpty()) {
+        if ($wbsCategories->isEmpty() && !$searchActive) {
             $wbsCategories = WbsCategory::where('project_id', $selectedProject->id)
                 ->orderBy('sort_order', 'asc')
                 ->limit(5)
@@ -129,12 +155,16 @@ class DashboardController extends Controller
         });
 
         // 8. Muat Subcontractor Packages untuk minggu terpilih
-        $subcontractorPackages = SubcontractorPackage::where('project_id', $selectedProject->id)
-            ->where('week_label', $requestedWeek)
-            ->orderBy('item_no', 'asc')
-            ->get();
+        $subQuery = SubcontractorPackage::where('project_id', $selectedProject->id)
+            ->where('week_label', $requestedWeek);
+        if ($searchActive) {
+            $searchService->applyKeywordFilter($subQuery, $keywords, [
+                'work_description', 'subcontractor_name', 'po_number', 'current_status_text', 'status_badge', 'obstacles', 'notes',
+            ]);
+        }
+        $subcontractorPackages = $subQuery->orderBy('item_no', 'asc')->get();
 
-        if ($subcontractorPackages->isEmpty()) {
+        if ($subcontractorPackages->isEmpty() && !$searchActive) {
             $subcontractorPackages = SubcontractorPackage::where('project_id', $selectedProject->id)
                 ->orderBy('item_no', 'asc')
                 ->limit(11)
@@ -142,12 +172,14 @@ class DashboardController extends Controller
         }
 
         // 9. Muat Weekly Activities untuk minggu terpilih
-        $weeklyActivities = WeeklyActivity::where('project_id', $selectedProject->id)
-            ->where('week_label', $requestedWeek)
-            ->orderBy('sort_order', 'asc')
-            ->get();
+        $waQuery = WeeklyActivity::where('project_id', $selectedProject->id)
+            ->where('week_label', $requestedWeek);
+        if ($searchActive) {
+            $searchService->applyKeywordFilter($waQuery, $keywords, ['description', 'discipline', 'week_label']);
+        }
+        $weeklyActivities = $waQuery->orderBy('sort_order', 'asc')->get();
 
-        if ($weeklyActivities->isEmpty()) {
+        if ($weeklyActivities->isEmpty() && !$searchActive) {
             $weeklyActivities = WeeklyActivity::where('project_id', $selectedProject->id)
                 ->orderBy('sort_order', 'asc')
                 ->get();
@@ -172,10 +204,12 @@ class DashboardController extends Controller
         }
 
         // 12. Muat Next Week Plans (To-Do List) untuk minggu terpilih
-        $nextWeekPlans = \App\Models\NextWeekPlan::where('project_id', $selectedProject->id)
-            ->where('week', $requestedWeek)
-            ->orderBy('id', 'asc')
-            ->get();
+        $nwpQuery = \App\Models\NextWeekPlan::where('project_id', $selectedProject->id)
+            ->where('week', $requestedWeek);
+        if ($searchActive) {
+            $searchService->applyKeywordFilter($nwpQuery, $keywords, ['task_description', 'pic', 'week']);
+        }
+        $nextWeekPlans = $nwpQuery->orderBy('id', 'asc')->get();
 
         // Pasangkan relasi ke instance selectedProject
         $selectedProject->setRelation('wbsCategories', $wbsCategories);
@@ -191,6 +225,8 @@ class DashboardController extends Controller
         return response()->json([
             'success' => true,
             'source' => 'MySQL Database',
+            'search_active' => $searchActive,
+            'search_query' => trim($rawSearch),
             'projects' => $projects,
             'selected_project' => $selectedProject,
             'selected_week' => $requestedWeek,
@@ -220,8 +256,8 @@ class DashboardController extends Controller
             'status' => ['nullable', 'string'],
         ]);
 
-        $planCum = isset($validated['plan_cumulative']) ? (float)$validated['plan_cumulative'] : 15.00;
-        $actCum = isset($validated['actual_cumulative']) ? (float)$validated['actual_cumulative'] : 15.00;
+        $planCum = isset($validated['plan_cumulative']) ? (float)$validated['plan_cumulative'] : 0.00;
+        $actCum = isset($validated['actual_cumulative']) ? (float)$validated['actual_cumulative'] : 0.00;
         $deviation = round($actCum - $planCum, 2);
         $status = $validated['status'] ?? ($deviation > 0 ? 'Ahead' : ($deviation < 0 ? 'Delayed' : 'On Track'));
         $currentWeek = !empty($validated['current_week']) ? $validated['current_week'] : 'Week 1';
@@ -234,12 +270,12 @@ class DashboardController extends Controller
         if (isset($validated['location'])) $validated['location'] = strip_tags(trim($validated['location']));
         if (isset($validated['contractor_name'])) $validated['contractor_name'] = strip_tags(trim($validated['contractor_name']));
 
-        // 1. Buat master Project
+        // 1. Buat master Project (Single Source of Truth: null jika tidak diisi, tanpa nama PT karangan)
         $project = Project::create([
             'project_code' => strtoupper(trim($validated['project_code'])),
             'project_name' => trim($validated['project_name']),
-            'location' => $validated['location'] ?? 'Sengkang - Sulawesi Selatan',
-            'contractor_name' => $validated['contractor_name'] ?? 'PT Energy Equity Engineering',
+            'location' => !empty($validated['location']) ? $validated['location'] : null,
+            'contractor_name' => !empty($validated['contractor_name']) ? $validated['contractor_name'] : null,
             'contract_value' => isset($validated['contract_value']) ? (float)$validated['contract_value'] : 15000000000.00,
             'currency' => $validated['currency'] ?? 'IDR',
             'start_date' => $validated['start_date'] ?? now()->startOfMonth()->toDateString(),
@@ -257,8 +293,11 @@ class DashboardController extends Controller
         if (!empty($wbsRows) && is_array($wbsRows)) {
             $sort = 1;
             foreach ($wbsRows as $r) {
+                $name = trim((string) ($r['item'] ?? $r['name'] ?? ''));
+                if ($name === '') {
+                    continue;
+                }
                 $code = $r['code'] ?? ('WBS-' . $sort);
-                $name = $r['item'] ?? ('Item ' . $sort);
                 $weight = (float)($r['weight'] ?? 0);
                 $prevPlan = (float)($r['prevWeek']['plan'] ?? $r['prev_week_plan'] ?? 0);
                 $prevAct = (float)($r['prevWeek']['actual'] ?? $r['prev_week_actual'] ?? 0);
@@ -473,6 +512,14 @@ class DashboardController extends Controller
      */
     public function destroy(Request $request, $id): JsonResponse
     {
+        $user = $request->user();
+        if (!$user || !in_array($user->role, ['admin', 'project_control'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak. Hanya Admin dan Project Control yang dapat menghapus proyek.',
+            ], 403);
+        }
+
         $project = Project::find($id);
 
         if (!$project) {
@@ -496,6 +543,10 @@ class DashboardController extends Controller
             $project->progressPhotos()->delete();
             $project->hseReports()->delete();
             $project->weeklyMetrics()->delete();
+            $project->attachments()->delete();
+            $project->schedules()->each(function ($schedule) {
+                $schedule->weeklyProgress()->delete();
+            });
             $project->schedules()->delete();
             $project->delete();
         });
@@ -774,7 +825,10 @@ class DashboardController extends Controller
                     };
 
                     $code = $row['wbscode'] ?? $row['code'] ?? ('WBS-' . $lineIndex);
-                    $item = $row['itemdescription'] ?? $row['item'] ?? $row['description'] ?? ('Item ' . $lineIndex);
+                    $item = trim((string) ($row['itemdescription'] ?? $row['item'] ?? $row['description'] ?? ''));
+                    if ($item === '') {
+                        continue;
+                    }
                     $weight = $cleanNum($row['weightfactor'] ?? $row['weight'] ?? 0);
                     $prevPlan = $cleanNum($row['prevweekplan'] ?? $row['prevplan'] ?? 0);
                     $prevAct = $cleanNum($row['prevweekactual'] ?? $row['prevactual'] ?? 0);
@@ -830,8 +884,11 @@ class DashboardController extends Controller
         $sortOrder = 1;
 
         foreach ($parsedRows as $row) {
+            $name = trim((string) ($row['item'] ?? $row['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
             $code = $row['code'] ?? ('WBS-' . $sortOrder);
-            $name = $row['item'] ?? ('Item ' . $sortOrder);
             $weight = (float)($row['weight'] ?? 0);
             $prevPlan = (float)($row['prevWeek']['plan'] ?? $row['prev_week_plan'] ?? 0);
             $prevAct = (float)($row['prevWeek']['actual'] ?? $row['prev_week_actual'] ?? 0);
@@ -909,7 +966,7 @@ class DashboardController extends Controller
                 'cutoff_date' => now()->toDateString(),
                 'cum_plan' => $finalCumPlan,
                 'cum_actual' => $finalCumAct,
-                'cum_forecast' => ($existingSC && $existingSC->cum_forecast !== null) ? $existingSC->cum_forecast : $finalCumAct,
+                'cum_forecast' => $existingSC?->cum_forecast,
             ]
         );
 

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Settings, LogOut, ChevronRight, Activity, Flame, ShieldAlert, CheckCircle2, User, X, ShieldCheck, Plus, FolderPlus } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Settings, LogOut, ChevronRight, Activity, Flame, ShieldAlert, CheckCircle2, User, X, ShieldCheck, Plus, FolderPlus, FileSpreadsheet } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import AccountSettingsModal from './AccountSettingsModal';
 
@@ -150,6 +151,23 @@ export default function Sidebar({
             );
           })}
         </div>
+      </div>
+
+      {/* Standalone Tools Navigation Link */}
+      <div className="px-4 py-2.5 border-t border-slate-100 bg-white">
+        <Link
+          to="/raw-data-converter"
+          className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-blue-50/70 hover:bg-blue-100/80 text-blue-700 border border-blue-200/70 transition-all group"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <FileSpreadsheet className="w-4 h-4 text-blue-600 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold truncate">Konversi Data Mentah</div>
+              <div className="text-[10px] text-blue-600/80 truncate">Excel / CSV → Data Siap Pakai</div>
+            </div>
+          </div>
+          <ChevronRight className="w-4 h-4 text-blue-500 group-hover:translate-x-0.5 transition-transform shrink-0" />
+        </Link>
       </div>
 
       {/* User Profile Footer */}

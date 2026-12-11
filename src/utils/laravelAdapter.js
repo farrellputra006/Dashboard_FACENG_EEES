@@ -44,13 +44,13 @@ export function transformProject(dbProject) {
     rawId: dbProject.id,
     name: dbProject.project_name,
     code: dbProject.project_code,
-    client: 'Energy Equity Epic (Sengkang) Pty. Ltd.',
-    contractorName: dbProject.contractor_name || 'PT Triguna Internusa Pratama',
+    client: dbProject.client || '-',
+    contractorName: dbProject.contractor_name || null,
     status: statusKey,
     statusLabel: statusLabel,
     delayedAlternativeLabel: 'Delayed (-3.73%)',
-    lastUpdate: dbProject.cutoff_date ? formatDateIndo(dbProject.cutoff_date) : '29 Aug 2025',
-    location: dbProject.location || 'Sengkang - Sulawesi Selatan',
+    lastUpdate: dbProject.cutoff_date ? formatDateIndo(dbProject.cutoff_date) : '-',
+    location: dbProject.location || null,
     contractValue: formattedContract,
     planProgress: Number(dbProject.plan_cumulative || 0),
     actualProgress: Number(dbProject.actual_cumulative || 0),
@@ -58,7 +58,7 @@ export function transformProject(dbProject) {
     rawDeviation: devNum,
     currentWeek: currentWk,
     availableWeeks: dbProject.available_weeks || ['Week 10', 'Week 11', 'Week 12'],
-    cutoffDate: dbProject.cutoff_date ? `${formatDateIndo(dbProject.cutoff_date)}, 14:30 WITA` : '29 Aug 2025, 14:30 WITA',
+    cutoffDate: dbProject.cutoff_date ? `${formatDateIndo(dbProject.cutoff_date)}` : '-',
   };
 }
 
@@ -72,6 +72,8 @@ export function transformWbsCategories(dbCategories) {
     weekLabel: c.week_label,
     no: String(idx + 1),
     code: c.code,
+    level: Number(c.level || 1),
+    parentId: c.parent_id ? Number(c.parent_id) : null,
     item: c.name,
     weight: Number(c.weight_factor || 0),
     prevWeek: {
@@ -87,6 +89,9 @@ export function transformWbsCategories(dbCategories) {
       actual: Number(c.cum_actual || 0)
     },
     variance: Number(c.variance || 0),
+    individualProgress: Number(c.individual_progress || 0),
+    reportDate: c.report_date || null,
+    remarks: c.remarks || '',
     status: c.status || (Number(c.cum_actual) >= 100 ? 'Completed' : Number(c.variance) >= 0 ? 'Ahead' : 'Delayed')
   }));
 }
