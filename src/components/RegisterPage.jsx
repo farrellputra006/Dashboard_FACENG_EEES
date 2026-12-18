@@ -48,8 +48,8 @@ export default function RegisterPage() {
     }
     if (!email.trim()) {
       errors.email = 'Alamat email wajib diisi.';
-    } else if (!/^[^@\s]+@(gmail\.com|energyequity\.co\.id)$/i.test(email.trim())) {
-      errors.email = 'Email hanya diperbolehkan menggunakan domain @gmail.com atau @energyequity.co.id.';
+    } else if (!/^[^@\s]+@energyequity\.co\.id$/i.test(email.trim())) {
+      errors.email = 'Hanya email kantor dengan domain @energyequity.co.id yang diperbolehkan.';
     }
     if (!['project_control', 'viewer'].includes(role)) {
       errors.role = 'Pilih role yang valid (Project Control atau Viewer).';
@@ -279,7 +279,7 @@ export default function RegisterPage() {
                     if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: null }));
                   }}
                   disabled={isSubmitting}
-                  placeholder="nama@energyequity.co.id atau @gmail.com"
+                  placeholder="nama@energyequity.co.id"
                   className={`w-full pl-10 pr-4 py-2.5 bg-white border rounded-xl text-sm text-slate-900 placeholder-slate-400 transition-all focus:outline-none focus:ring-2 ${
                     fieldErrors.email ? 'border-rose-400 focus:ring-rose-400/50' : 'border-slate-300 focus:ring-blue-500/30 focus:border-blue-600'
                   }`}

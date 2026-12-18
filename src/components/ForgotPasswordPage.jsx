@@ -43,8 +43,8 @@ export default function ForgotPasswordPage() {
       setFieldError('Alamat email wajib diisi.');
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setFieldError('Format alamat email tidak valid.');
+    if (!/^[^@\s]+@energyequity\.co\.id$/i.test(trimmedEmail)) {
+      setFieldError('Hanya email kantor dengan domain @energyequity.co.id yang diperbolehkan.');
       return;
     }
 
@@ -209,7 +209,7 @@ export default function ForgotPasswordPage() {
                     if (fieldError) setFieldError('');
                   }}
                   disabled={isSubmitting}
-                  placeholder="Masukkan email terdaftar (@gmail.com / @energyequity.co.id)"
+                  placeholder="nama@energyequity.co.id"
                   className={`w-full pl-10 pr-4 py-2.5 bg-white border rounded-xl text-sm text-slate-900 placeholder-slate-400 transition-all focus:outline-none focus:ring-2 ${
                     fieldError
                       ? 'border-rose-400 focus:ring-rose-400/50 bg-rose-50/20'

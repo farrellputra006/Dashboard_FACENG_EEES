@@ -706,19 +706,18 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
                                     <Edit3 className="w-3.5 h-3.5" />
                                   </button>
 
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeleteConfirmUser(u)}
-                                    disabled={isSelf}
-                                    className={`p-1.5 rounded-lg transition-colors ${
-                                      isSelf
-                                        ? 'text-slate-300 cursor-not-allowed'
-                                        : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                                    }`}
-                                    title={isSelf ? 'Anda tidak dapat menghapus akun Anda sendiri' : 'Hapus pengguna'}
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  {!isSelf && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeleteConfirmUser(u)}
+                                      disabled={isBusy}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[11px] font-bold transition-colors disabled:opacity-50"
+                                      title="Hapus user dan cabut akses permanen"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>Hapus</span>
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -1118,7 +1117,7 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
             <div className="text-center">
               <h3 className="text-sm font-bold text-slate-900">Konfirmasi Hapus Pengguna</h3>
               <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Apakah Anda yakin ingin menghapus akun <strong className="text-slate-800">{deleteConfirmUser.name}</strong> ({deleteConfirmUser.email})?
+                Yakin ingin menghapus akun <strong className="text-slate-800">{deleteConfirmUser.name}</strong> ({deleteConfirmUser.role})? Akses user ini akan dicabut permanen.
               </p>
               <p className="text-[11px] text-slate-400 mt-1.5">
                 Dokumen dan data proyek yang pernah diunggah akan tetap aman di sistem.

@@ -33,7 +33,7 @@ class AuthController extends Controller
                 'email',
                 'max:150',
                 'unique:users,email',
-                'regex:/^[^@\s]+@(gmail\.com|energyequity\.co\.id)$/i',
+                'regex:/^[^@\s]+@energyequity\.co\.id$/i',
             ],
             'role' => ['required', Rule::in(['project_control', 'viewer'])],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
@@ -42,7 +42,7 @@ class AuthController extends Controller
             'email.required' => 'Alamat email wajib diisi.',
             'email.email' => 'Format alamat email tidak valid.',
             'email.unique' => 'Alamat email ini sudah terdaftar di sistem.',
-            'email.regex' => 'Email hanya diperbolehkan menggunakan domain @gmail.com atau @energyequity.co.id.',
+            'email.regex' => 'Hanya email kantor dengan domain @energyequity.co.id yang diperbolehkan.',
             'role.required' => 'Pilihan role wajib diisi.',
             'role.in' => 'Role yang dipilih tidak valid. Hanya Project Control atau Viewer yang diperbolehkan saat registrasi.',
             'password.required' => 'Kata sandi wajib diisi.',
@@ -201,10 +201,16 @@ class AuthController extends Controller
     public function sendResetLink(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'email' => ['required', 'string', 'email'],
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'regex:/^[^@\s]+@energyequity\.co\.id$/i',
+            ],
         ], [
             'email.required' => 'Alamat email wajib diisi.',
             'email.email' => 'Format alamat email tidak valid.',
+            'email.regex' => 'Hanya email kantor dengan domain @energyequity.co.id yang diperbolehkan.',
         ]);
 
         if ($validator->fails()) {
