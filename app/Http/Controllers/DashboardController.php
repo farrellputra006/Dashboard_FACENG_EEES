@@ -13,6 +13,7 @@ use App\Models\WeeklyActivity;
 use App\Models\ProgressPhoto;
 use App\Models\HseReport;
 use App\Services\ProjectSearchService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -1193,5 +1194,151 @@ class DashboardController extends Controller
             'message' => "Foto dokumentasi \"{$title}\" berhasil dihapus.",
             'photos' => $remainingPhotos,
         ]);
+    }
+
+    /**
+     * Endpoint Export Laporan Dashboard PDF (A4 Landscape)
+     * POST /api/dashboard/export-pdf & POST /dashboard/export-pdf
+     */
+    public function exportPdf(Request $request)
+    {
+        $rawSearch = (string) ($request->input('search') ?? $request->input('q') ?? '');
+        $searchService = app(ProjectSearchService::class);
+        $keywords = $searchService->parseKeywords($rawSearch);
+        $searchActive = !empty($keywords);
+
+        $projectsQuery = Project::orderBy('id', 'asc');
+        if ($searchActive) {
+            $projectsQuery->where(function ($outer) use ($searchService, $keywords) {
+                $searchService->applyKeywordFilter($outer, $keywords, [
+                    'project_name', 'project_code', 'location', 'contractor_name', 'status', 'current_week',
+                ]);
+                $outer->orWhereHas('wbsCategories', fn ($q) => $searchService->applyKeywordFilter($q, $keywords, ['code', 'name']))
+                      ->orWhereHas('weeklyActivities', fn ($q) => $searchService->applyKeywordFilter($q, $keywords, ['description', 'discipline']))
+                      ->orWhereHas('nextWeekPlans', fn ($q) => $searchService->applyKeywordFilter($q, $keywords, ['task_description', 'pic']))
+                      ->orWhereHas('schedules', fn ($q) => $searchService->applyKeywordFilter($q, $keywords, ['task_name']));
+            });
+        }
+        $projects = $projectsQuery->get();
+
+        $requestedProjectId = $request->input('project_id');
+        $selectedProject = null;
+        if ($requestedProjectId) {
+            $rawId = is_string($requestedProjectId) ? (int) str_replace('proj-', '', $requestedProjectId) : (int) $requestedProjectId;
+            $selectedProject = $projects->firstWhere('id', $rawId);
+        }
+        if (!$selectedProject) {
+            $selectedProject = $projects->first();
+        }
+
+        $requestedWeek = (string) ($request->input('week') ?: ($selectedProject->current_week ?? 'Week 1'));
+        $wbsCategories = collect();
+
+        if ($selectedProject) {
+            $availableWeeks = ProjectWeeklyMetric::where('project_id', $selectedProject->id)
+                ->orderBy('week_number', 'asc')
+                ->pluck('week_label')
+                ->unique()
+                ->values()
+                ->toArray();
+
+            if (!empty($availableWeeks) && !in_array($requestedWeek, $availableWeeks, true)) {
+                $requestedWeek = in_array($selectedProject->current_week, $availableWeeks, true)
+                    ? $selectedProject->current_week
+                    : end($availableWeeks);
+            }
+
+            $weeklyMetric = ProjectWeeklyMetric::where('project_id', $selectedProject->id)
+                ->where('week_label', $requestedWeek)
+                ->first();
+
+            if ($weeklyMetric) {
+                $selectedProject->plan_cumulative = $weeklyMetric->plan_cumulative;
+                $selectedProject->actual_cumulative = $weeklyMetric->actual_cumulative;
+                $selectedProject->deviation = $weeklyMetric->deviation;
+                $selectedProject->status = $weeklyMetric->status;
+                if ($weeklyMetric->cutoff_date) {
+                    $selectedProject->cutoff_date = $weeklyMetric->cutoff_date;
+                }
+            }
+
+            $wbsQuery = WbsCategory::where('project_id', $selectedProject->id)
+                ->where('week_label', $requestedWeek);
+            if ($searchActive) {
+                $searchService->applyKeywordFilter($wbsQuery, $keywords, ['code', 'name', 'week_label']);
+            }
+            $wbsCategories = $wbsQuery->orderBy('sort_order', 'asc')->get();
+
+            if ($wbsCategories->isEmpty() && !$searchActive) {
+                $wbsCategories = WbsCategory::where('project_id', $selectedProject->id)
+                    ->orderBy('sort_order', 'asc')
+                    ->get();
+            }
+        }
+
+        // Sanitasi array gambar Base64 chart
+        $rawCharts = $request->input('charts', []);
+        $sanitizedCharts = [];
+        if (is_array($rawCharts)) {
+            foreach ($rawCharts as $key => $value) {
+                if (is_string($value) && preg_match('/^data:image\/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+\/=]+$/', $value)) {
+                    $safeKey = preg_replace('/[^a-zA-Z0-9_-]/', '_', (string) $key);
+                    $sanitizedCharts[$safeKey] = $value;
+                }
+            }
+        }
+
+        // Konversi logo ke Base64 Data URI agar 100% kompatibel dengan DomPDF
+        $toBase64Image = function (string $relativePath): ?string {
+            $fullPath = public_path($relativePath);
+            if (!file_exists($fullPath)) {
+                return null;
+            }
+            $mime = pathinfo($fullPath, PATHINFO_EXTENSION) === 'jpg' ? 'image/jpeg' : 'image/png';
+            return 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($fullPath));
+        };
+
+        $l1Rows = $wbsCategories->where('level', 1);
+        $totalWeight = $l1Rows->count() > 0
+            ? $l1Rows->sum('weight_factor')
+            : $wbsCategories->sum('weight_factor');
+
+        $plan = (float) ($selectedProject->plan_cumulative ?? 0);
+        $actual = (float) ($selectedProject->actual_cumulative ?? 0);
+        $variance = (float) ($selectedProject->deviation ?? ($actual - $plan));
+
+        $kpi = [
+            'plan' => $plan,
+            'actual' => $actual,
+            'variance' => $variance,
+            'status' => $selectedProject->status ?? ($variance >= 0 ? 'Ahead' : 'Behind'),
+            'cutoff_date' => $selectedProject->cutoff_date ?? null,
+            'total_items' => $wbsCategories->count(),
+            'total_weight' => $totalWeight,
+        ];
+
+        $userName = $request->user()?->name ?? auth()->user()?->name ?? 'System User';
+
+        $pdf = Pdf::loadView('exports.dashboard_report', [
+            'project' => $selectedProject,
+            'selectedWeek' => $requestedWeek,
+            'searchQuery' => trim($rawSearch),
+            'printedBy' => $userName,
+            'printedAt' => now()->format('d M Y, H:i:s') . ' WIB',
+            'logoEnergy' => $toBase64Image('images/logo-energy-equity.png'),
+            'logoSkk' => $toBase64Image('images/logo-skkmigas.png'),
+            'kpi' => $kpi,
+            'charts' => $sanitizedCharts,
+            'wbsRows' => $wbsCategories,
+        ])
+        ->setPaper('a4', 'landscape')
+        ->setOptions([
+            'isHtml5ParserEnabled' => true,
+            'isRemoteEnabled' => true,
+            'isPhpEnabled' => true,
+            'defaultFont' => 'DejaVu Sans',
+        ]);
+
+        return $pdf->download('Laporan_FACENG_' . now()->format('Y-m-d_His') . '.pdf');
     }
 }

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   Mail,
@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
+  CheckCircle2,
   Loader2,
   TrendingUp,
   ShieldCheck,
@@ -204,6 +205,35 @@ export default function LoginPage() {
             </p>
           </div>
 
+          {/* Registration Success Flash Banner */}
+          {location.state?.registrationSuccess && (
+            <div
+              role="status"
+              className="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-start gap-3 shadow-xs animate-in fade-in duration-200"
+            >
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="text-sm">
+                <span className="font-semibold block">Pendaftaran Berhasil</span>
+                <span>{location.state.registrationSuccess}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Password Reset Success Banner */}
+          {location.state?.passwordResetSuccess && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-start gap-3 shadow-xs animate-in fade-in duration-200"
+            >
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="text-sm">
+                <span className="font-semibold block">Reset Password Berhasil</span>
+                <span>{location.state.passwordResetSuccess}</span>
+              </div>
+            </div>
+          )}
+
           {/* Server Error Alert Banner */}
           {serverError && (
             <div
@@ -327,9 +357,12 @@ export default function LoginPage() {
                 <span className="text-xs text-slate-700 font-medium">Ingat saya</span>
               </label>
 
-              <span className="text-xs text-slate-500">
-                Lupa password? <span className="font-semibold text-slate-700">Hubungi administrator.</span>
-              </span>
+              <Link
+                to="/forgot-password"
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline transition-colors"
+              >
+                Lupa Password?
+              </Link>
             </div>
 
             {/* Submit Button */}
@@ -348,6 +381,14 @@ export default function LoginPage() {
               )}
             </button>
           </form>
+
+          {/* Register Link */}
+          <div className="mt-5 text-center text-xs text-slate-600">
+            Belum punya akun?{' '}
+            <Link to="/register" className="font-bold text-blue-600 hover:text-blue-700 hover:underline">
+              Daftar di sini
+            </Link>
+          </div>
 
           {/* Akun Demo / Cepat Masuk Divisi FACENG */}
           <div className="mt-6 pt-5 border-t border-slate-100">

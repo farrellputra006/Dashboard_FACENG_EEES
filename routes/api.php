@@ -19,10 +19,19 @@ use App\Http\Controllers\WbsBreakdownController;
 |--------------------------------------------------------------------------
 */
 
-// Public Authentication Route with Rate Limiter (Max 5 attempts per minute)
+// Public Authentication Routes with Rate Limiter (Max 5 attempts per minute)
 Route::post('/login', [AuthController::class, 'login'])
     ->middleware('throttle:5,1')
     ->name('api.login');
+Route::post('/register', [AuthController::class, 'register'])
+    ->middleware('throttle:5,1')
+    ->name('api.register');
+Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])
+    ->middleware('throttle:5,1')
+    ->name('api.password.email');
+Route::post('/reset-password', [AuthController::class, 'resetPassword'])
+    ->middleware('throttle:5,1')
+    ->name('api.password.update');
 
 // Public Template Download
 Route::get('/template/download', [DashboardController::class, 'downloadTemplate'])
@@ -36,6 +45,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Project Control Dashboard Endpoints
     Route::get('/search-projects', [ProjectSearchController::class, 'live'])->name('api.search-projects');
     Route::get('/dashboard', [DashboardController::class, 'api'])->name('api.dashboard');
+    Route::post('/dashboard/export-pdf', [DashboardController::class, 'exportPdf'])->name('api.dashboard.export-pdf');
     Route::get('/projects', [DashboardController::class, 'index'])->name('api.projects');
     Route::post('/projects', [DashboardController::class, 'store'])->name('api.projects.store');
     Route::delete('/projects/{project}', [DashboardController::class, 'destroy'])->name('api.projects.destroy');
@@ -82,11 +92,16 @@ Route::middleware('auth:sanctum')->group(function () {
     // Ganti Password Mandiri (Dapat diakses seluruh role yang login)
     Route::put('/profile/password', [UserController::class, 'updatePassword'])->name('api.profile.password');
 
-    // Manajemen User (Khusus Administrator)
-    Route::get('/users', [UserController::class, 'index'])->name('api.users.index');
-    Route::post('/users', [UserController::class, 'store'])->name('api.users.store');
-    Route::put('/users/{id}', [UserController::class, 'update'])->name('api.users.update');
-    Route::delete('/users/{id}', [UserController::class, 'destroy'])->name('api.users.destroy');
+    // Manajemen User & Approval Akun (Khusus Administrator)
+    Route::middleware('admin')->group(function () {
+        Route::get('/users', [UserController::class, 'index'])->name('api.users.index');
+        Route::post('/users', [UserController::class, 'store'])->name('api.users.store');
+        Route::put('/users/{id}', [UserController::class, 'update'])->name('api.users.update');
+        Route::patch('/users/{id}/approve', [UserController::class, 'approve'])->name('api.users.approve');
+        Route::patch('/users/{id}/reject', [UserController::class, 'reject'])->name('api.users.reject');
+        Route::patch('/users/{id}/reset-password', [UserController::class, 'resetUserPassword'])->name('api.users.reset-password');
+        Route::delete('/users/{id}', [UserController::class, 'destroy'])->name('api.users.destroy');
+    });
 
     // Standalone Konversi Data Mentah (Excel/CSV -> Data Siap Pakai)
     Route::post('/raw-converter/convert', [RawDataConverterController::class, 'convert'])->name('api.raw-converter.convert');

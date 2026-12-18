@@ -32,13 +32,13 @@ export default function TabsNav({ activeTab, onTabChange }) {
             <button
               key={tab.id}
               onClick={() => onTabChange(tab.id)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
+              className={`group inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm transition-all duration-200 active:scale-[0.97] whitespace-nowrap ${
                 isActive
                   ? 'bg-white text-blue-600 font-bold shadow-xs border border-slate-200/70'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50 font-semibold border border-transparent'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 font-semibold border border-transparent'
               }`}
             >
-              <Icon className={`w-4 h-4 ${isActive ? 'text-blue-600' : 'text-slate-400'}`} />
+              <Icon className={`w-4 h-4 transition-transform duration-200 ${isActive ? 'text-blue-600 scale-105' : 'text-slate-400 group-hover:scale-110 group-hover:text-slate-600'}`} />
               <span>{tab.label}</span>
             </button>
           );

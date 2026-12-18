@@ -125,3 +125,37 @@
   100% { background-position: 250% 0, 250% 0; }
 }
 
+/* ==========================================================================
+   SMOOTH MENU TAB & PROJECT SWITCHING TRANSITIONS
+   ========================================================================== */
+@keyframes ee-tab-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.996);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ee-project-switch {
+  0% {
+    opacity: 0.3;
+    transform: translateY(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-tabEnter {
+  animation: ee-tab-enter 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-projectSwitch {
+  animation: ee-project-switch 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+

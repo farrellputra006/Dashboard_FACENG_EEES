@@ -47,13 +47,15 @@ class UserController extends Controller
             return $deny;
         }
 
-        $users = User::select('id', 'name', 'email', 'job_title', 'role', 'is_active', 'created_at', 'updated_at')
-            ->orderBy('id', 'asc')
+        $users = User::select('id', 'name', 'email', 'job_title', 'role', 'is_active', 'status', 'created_at', 'updated_at')
+            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 WHEN status = 'rejected' THEN 1 ELSE 2 END")
+            ->orderBy('id', 'desc')
             ->get();
 
         return response()->json([
             'success' => true,
             'count' => $users->count(),
+            'pending_count' => $users->where('status', 'pending')->count(),
             'users' => $users,
         ], 200);
     }
@@ -110,6 +112,7 @@ class UserController extends Controller
             'role' => $request->input('role'),
             'job_title' => $cleanJobTitle,
             'is_active' => true,
+            'status' => 'approved',
         ]);
 
         return response()->json([
@@ -122,6 +125,7 @@ class UserController extends Controller
                 'job_title' => $user->job_title,
                 'role' => $user->role,
                 'is_active' => $user->is_active,
+                'status' => $user->status,
                 'created_at' => $user->created_at,
             ],
         ], 201);
@@ -169,7 +173,15 @@ class UserController extends Controller
             ], 422);
         }
 
-        // Proteksi: Cegah Admin menurunkan role dirinya sendiri jika ia adalah satu-satunya Admin tersisa
+        // Proteksi: Cegah Admin menurunkan role akunnya sendiri
+        if ($request->user()->id === $user->id && $request->input('role') !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Aksi ditolak: Anda tidak dapat menurunkan role akun Administrator Anda sendiri.',
+            ], 422);
+        }
+
+        // Proteksi: Cegah Admin menurunkan role jika ia adalah satu-satunya Admin tersisa
         if ($user->role === 'admin' && $request->input('role') !== 'admin') {
             $adminCount = User::where('role', 'admin')->count();
             if ($adminCount <= 1) {
@@ -207,8 +219,133 @@ class UserController extends Controller
                 'job_title' => $user->job_title,
                 'role' => $user->role,
                 'is_active' => $user->is_active,
+                'status' => $user->status,
                 'updated_at' => $user->updated_at,
             ],
+        ], 200);
+    }
+
+    /**
+     * Menyetujui (Approve) pengajuan akun user baru
+     * PATCH /api/users/{id}/approve (Khusus Admin)
+     */
+    public function approve(Request $request, int $id): JsonResponse
+    {
+        if ($deny = $this->authorizeAdmin($request)) {
+            return $deny;
+        }
+
+        $user = User::find($id);
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => "Pengguna dengan ID {$id} tidak ditemukan.",
+            ], 404);
+        }
+
+        $user->status = 'approved';
+        $user->is_active = true;
+        $user->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => "Akun '{$user->name}' ({$user->email}) telah disetujui dan kini dapat login.",
+            'user' => $user->only(['id', 'name', 'email', 'job_title', 'role', 'is_active', 'status']),
+        ], 200);
+    }
+
+    /**
+     * Menolak (Reject) pengajuan akun user
+     * PATCH /api/users/{id}/reject (Khusus Admin)
+     */
+    public function reject(Request $request, int $id): JsonResponse
+    {
+        if ($deny = $this->authorizeAdmin($request)) {
+            return $deny;
+        }
+
+        if ($request->user()->id === $id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Aksi ditolak: Anda tidak dapat menolak (reject) akun Anda sendiri.',
+            ], 422);
+        }
+
+        $user = User::find($id);
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => "Pengguna dengan ID {$id} tidak ditemukan.",
+            ], 404);
+        }
+
+        $user->status = 'rejected';
+        $user->tokens()->delete();
+        $user->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pengajuan akun '{$user->name}' ({$user->email}) telah ditolak.",
+            'user' => $user->only(['id', 'name', 'email', 'job_title', 'role', 'is_active', 'status']),
+        ], 200);
+    }
+
+    /**
+     * Fallback: Reset password user secara manual oleh Admin
+     * PATCH /api/users/{id}/reset-password (Khusus Admin)
+     */
+    public function resetUserPassword(Request $request, int $id): JsonResponse
+    {
+        if ($deny = $this->authorizeAdmin($request)) {
+            return $deny;
+        }
+
+        if ($request->user()->id === $id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gunakan tab Ganti Password untuk mengubah password akun Anda sendiri.',
+            ], 422);
+        }
+
+        $user = User::find($id);
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => "Pengguna dengan ID {$id} tidak ditemukan.",
+            ], 404);
+        }
+
+        $generateRandom = (bool) $request->input('generate_random', false);
+
+        if (!$generateRandom && $request->filled('password')) {
+            $validator = Validator::make($request->all(), [
+                'password' => ['required', 'string', 'min:8'],
+            ], [
+                'password.min' => 'Password sementara minimal harus 8 karakter.',
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $validator->errors()->first(),
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
+            $tempPassword = (string) $request->input('password');
+        } else {
+            $tempPassword = \Illuminate\Support\Str::password(10, letters: true, numbers: true, symbols: false);
+        }
+
+        $user->password = Hash::make($tempPassword);
+        $user->tokens()->delete();
+        $user->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => "Password sementara untuk '{$user->name}' berhasil diatur.",
+            'temporary_password' => $tempPassword,
+            'user' => $user->only(['id', 'name', 'email', 'job_title', 'role', 'is_active', 'status']),
         ], 200);
     }
 

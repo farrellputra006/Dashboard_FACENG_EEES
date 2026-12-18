@@ -111,8 +111,16 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
   // TAB 2: MANAJEMEN USER (KHUSUS ADMIN)
   // ==========================================
   const [usersList, setUsersList] = useState([]);
+  const [pendingCount, setPendingCount] = useState(0);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState('');
+  const [usersSuccess, setUsersSuccess] = useState('');
+  const [busyUserId, setBusyUserId] = useState(null);
+  const [resetTargetUser, setResetTargetUser] = useState(null);
+  const [tempPasswordInput, setTempPasswordInput] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [generatedTempPassword, setGeneratedTempPassword] = useState(null);
 
   const fetchUsers = useCallback(async () => {
     if (!isAdmin) return;
@@ -123,6 +131,7 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
       const data = await res.json();
       if (res.ok && data.success) {
         setUsersList(data.users || []);
+        setPendingCount(data.pending_count ?? (data.users || []).filter((u) => u.status === 'pending').length);
       } else {
         setUsersError(data.message || 'Gagal memuat daftar pengguna.');
       }
@@ -132,6 +141,117 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
       setUsersLoading(false);
     }
   }, [isAdmin]);
+
+  const handleManualResetPassword = async (generateRandom = false) => {
+    if (!resetTargetUser) return;
+    if (!generateRandom && tempPasswordInput.length < 8) {
+      setResetError('Password sementara minimal harus 8 karakter.');
+      return;
+    }
+
+    setResetLoading(true);
+    setResetError('');
+    setUsersError('');
+    setUsersSuccess('');
+    setGeneratedTempPassword(null);
+
+    try {
+      const res = await apiRequest(`/api/users/${resetTargetUser.id}/reset-password`, {
+        method: 'PATCH',
+        body: {
+          generate_random: generateRandom,
+          password: generateRandom ? '' : tempPasswordInput,
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setUsersSuccess(data.message || 'Password sementara berhasil diatur.');
+        if (data.temporary_password) {
+          setGeneratedTempPassword({
+            name: resetTargetUser.name,
+            email: resetTargetUser.email,
+            password: data.temporary_password,
+          });
+        }
+        setResetTargetUser(null);
+        setTempPasswordInput('');
+      } else {
+        setResetError(data.message || 'Gagal mereset password pengguna.');
+      }
+    } catch {
+      setResetError('Terjadi kesalahan koneksi saat mereset password.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleApproveUser = async (targetUser) => {
+    setUsersError('');
+    setUsersSuccess('');
+    setBusyUserId(targetUser.id);
+    try {
+      const res = await apiRequest(`/api/users/${targetUser.id}/approve`, { method: 'PATCH' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setUsersSuccess(data.message || `Akun ${targetUser.name} disetujui.`);
+        await fetchUsers();
+      } else {
+        setUsersError(data.message || 'Gagal menyetujui akun.');
+      }
+    } catch {
+      setUsersError('Terjadi kesalahan jaringan.');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleRejectUser = async (targetUser) => {
+    setUsersError('');
+    setUsersSuccess('');
+    setBusyUserId(targetUser.id);
+    try {
+      const res = await apiRequest(`/api/users/${targetUser.id}/reject`, { method: 'PATCH' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setUsersSuccess(data.message || `Akun ${targetUser.name} ditolak.`);
+        await fetchUsers();
+      } else {
+        setUsersError(data.message || 'Gagal menolak akun.');
+      }
+    } catch {
+      setUsersError('Terjadi kesalahan jaringan.');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleQuickRoleChange = async (targetUser, newRole) => {
+    setUsersError('');
+    setUsersSuccess('');
+    setBusyUserId(targetUser.id);
+    try {
+      const res = await apiRequest(`/api/users/${targetUser.id}`, {
+        method: 'PUT',
+        body: {
+          name: targetUser.name,
+          email: targetUser.email,
+          role: newRole,
+          job_title: targetUser.job_title || undefined,
+        },
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setUsersSuccess(`Role '${targetUser.name}' diperbarui menjadi ${newRole}.`);
+        await fetchUsers();
+      } else {
+        setUsersError(data.message || 'Gagal mengubah role pengguna.');
+      }
+    } catch {
+      setUsersError('Terjadi kesalahan jaringan.');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
 
   useEffect(() => {
     if (isOpen && isAdmin) {
@@ -315,10 +435,16 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
               }`}
             >
               <Users className="w-4 h-4" />
-              <span>Manajemen User</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-50 text-blue-700 border border-blue-200 font-mono">
-                {usersList.length || '3'}
-              </span>
+              <span>Manajemen User &amp; Approval</span>
+              {pendingCount > 0 ? (
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-100 text-amber-800 border border-amber-300 font-mono font-bold">
+                  {pendingCount} Pending
+                </span>
+              ) : (
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-50 text-blue-700 border border-blue-200 font-mono">
+                  {usersList.length || '3'}
+                </span>
+              )}
             </button>
           )}
 
@@ -392,11 +518,51 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
                 </div>
               </div>
 
-              {/* Alert Error if any */}
+              {/* Alert Error / Success */}
+              {usersSuccess && (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{usersSuccess}</span>
+                  </div>
+                  <button type="button" onClick={() => setUsersSuccess('')} className="font-bold">✕</button>
+                </div>
+              )}
+
               {usersError && (
                 <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{usersError}</span>
+                </div>
+              )}
+
+              {generatedTempPassword && (
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1.5">
+                  <div className="font-bold flex items-center justify-between">
+                    <span>Password Sementara untuk {generatedTempPassword.name} ({generatedTempPassword.email}):</span>
+                    <button
+                      type="button"
+                      onClick={() => setGeneratedTempPassword(null)}
+                      className="text-amber-700 hover:text-amber-900 font-bold"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="px-2.5 py-1 bg-white border border-amber-200 rounded-lg font-mono text-sm font-bold text-slate-900 select-all">
+                      {generatedTempPassword.password}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard?.writeText(generatedTempPassword.password)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-200/70 hover:bg-amber-200 text-amber-900 font-semibold transition-colors"
+                    >
+                      Salin
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-amber-800">
+                    Catat atau serahkan password ini kepada user terkait. Password ini hanya ditampilkan sekali.
+                  </p>
                 </div>
               )}
 
@@ -408,9 +574,9 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
                       <tr className="bg-slate-100/70 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
                         <th className="py-3 px-4">Pengguna</th>
                         <th className="py-3 px-4">Alamat Email</th>
+                        <th className="py-3 px-4">Status Approval</th>
                         <th className="py-3 px-4">Role / Hak Akses</th>
-                        <th className="py-3 px-4">Jabatan / Divisi</th>
-                        <th className="py-3 px-4 text-center">Aksi</th>
+                        <th className="py-3 px-4 text-center">Approval &amp; Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -430,8 +596,10 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
                       ) : (
                         usersList.map((u) => {
                           const isSelf = currentUser?.id === u.id;
+                          const isBusy = busyUserId === u.id;
+                          const status = u.status || 'approved';
                           return (
-                            <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                            <tr key={u.id} className={`transition-colors ${status === 'pending' ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-slate-50/80'}`}>
                               <td className="py-3 px-4">
                                 <div className="flex items-center gap-2.5">
                                   <div className="w-8 h-8 rounded-lg bg-blue-100/80 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0">
@@ -457,31 +625,78 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
                                 {u.email}
                               </td>
 
-                              <td className="py-3 px-4">
-                                {u.role === 'admin' ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                                    <ShieldCheck className="w-3 h-3 text-purple-600" />
-                                    Admin
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                {status === 'pending' ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                                    Pending
                                   </span>
-                                ) : u.role === 'project_control' ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                                    <Briefcase className="w-3 h-3 text-blue-600" />
-                                    Project Control
+                                ) : status === 'rejected' ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                    Rejected
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                                    <User className="w-3 h-3 text-slate-500" />
-                                    Viewer
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                    Approved
                                   </span>
                                 )}
                               </td>
 
-                              <td className="py-3 px-4 text-slate-600">
-                                {u.job_title || '-'}
+                              <td className="py-3 px-4">
+                                <select
+                                  value={u.role}
+                                  disabled={isSelf || isBusy}
+                                  onChange={(e) => handleQuickRoleChange(u, e.target.value)}
+                                  title={isSelf ? 'Anda tidak dapat menurunkan role Anda sendiri' : 'Ubah role pengguna'}
+                                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-60"
+                                >
+                                  <option value="admin">Admin</option>
+                                  <option value="project_control">Project Control</option>
+                                  <option value="viewer">Viewer</option>
+                                </select>
                               </td>
 
-                              <td className="py-3 px-4 text-center">
+                              <td className="py-3 px-4 text-center whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1">
+                                  {status !== 'approved' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApproveUser(u)}
+                                      disabled={isBusy}
+                                      className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors disabled:opacity-50"
+                                      title="Setujui (Approve) akun ini"
+                                    >
+                                      Approve
+                                    </button>
+                                  )}
+
+                                  {status !== 'rejected' && !isSelf && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRejectUser(u)}
+                                      disabled={isBusy}
+                                      className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition-colors disabled:opacity-50"
+                                      title="Tolak (Reject) akun ini"
+                                    >
+                                      Reject
+                                    </button>
+                                  )}
+
+                                  {!isSelf && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setResetTargetUser(u);
+                                        setTempPasswordInput('');
+                                        setResetError('');
+                                      }}
+                                      disabled={isBusy}
+                                      className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 text-[11px] font-bold transition-colors disabled:opacity-50"
+                                      title="Reset password manual untuk pengguna ini"
+                                    >
+                                      Reset Password
+                                    </button>
+                                  )}
+
                                   <button
                                     type="button"
                                     onClick={() => openEditUserModal(u)}
@@ -939,6 +1154,91 @@ export default function AccountSettingsModal({ isOpen, onClose }) {
                 ) : (
                   <span>Ya, Hapus Akun</span>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL RESET PASSWORD MANUAL OLEH ADMIN                    */}
+      {/* ========================================================= */}
+      {resetTargetUser && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          onClick={() => !resetLoading && setResetTargetUser(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4 animate-scaleUp"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-200">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">Reset Password Manual</h4>
+                  <p className="text-[11px] text-slate-500">{resetTargetUser.name} ({resetTargetUser.email})</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={resetLoading}
+                onClick={() => setResetTargetUser(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {resetError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                {resetError}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-700">
+                Password Sementara (min. 8 karakter)
+              </label>
+              <input
+                type="text"
+                value={tempPasswordInput}
+                onChange={(e) => setTempPasswordInput(e.target.value)}
+                disabled={resetLoading}
+                placeholder="Masukkan password sementara..."
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+              />
+              <p className="text-[11px] text-slate-500">
+                Atau klik tombol <strong>Generate Password Acak</strong> di bawah untuk membuat password sementara otomatis.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={resetLoading}
+                onClick={() => setResetTargetUser(null)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={resetLoading}
+                onClick={() => handleManualResetPassword(true)}
+                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors disabled:opacity-60"
+              >
+                Generate Password Acak
+              </button>
+              <button
+                type="button"
+                disabled={resetLoading}
+                onClick={() => handleManualResetPassword(false)}
+                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors disabled:opacity-60"
+              >
+                {resetLoading ? 'Menyimpan...' : 'Simpan Password'}
               </button>
             </div>
           </div>

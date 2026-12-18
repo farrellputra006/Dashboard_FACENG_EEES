@@ -509,22 +509,29 @@ export default function DashboardView() {
           )}
 
           {/* Project Header with Dynamic Week Selector, Template, Import & Export Actions */}
-          <ProjectHeader
-            project={currentProject}
-            selectedWeek={selectedWeek}
-            onSelectWeek={setSelectedWeek}
-            availableWeeks={availableWeeks}
-            onExportPdf={() => setIsExportOpen(true)}
-            onOpenImportModal={() => setIsImportOpen(true)}
-            onOpenDeleteModal={() => setIsDeleteProjectOpen(true)}
-            isFetchingWeek={isFetchingWeek}
-          />
+          <div key={`header-${selectedProjectId}`} className="animate-projectSwitch">
+            <ProjectHeader
+              project={currentProject}
+              selectedWeek={selectedWeek}
+              onSelectWeek={setSelectedWeek}
+              availableWeeks={availableWeeks}
+              onExportPdf={() => setIsExportOpen(true)}
+              onOpenImportModal={() => setIsImportOpen(true)}
+              onOpenDeleteModal={() => setIsDeleteProjectOpen(true)}
+              isFetchingWeek={isFetchingWeek}
+            />
+          </div>
 
-          {/* 3. Sistem Tab Navigasi (6 Tab Interaktif) */}
+          {/* 3. Sistem Tab Navigasi (7 Tab Interaktif) */}
           <TabsNav activeTab={activeTab} onTabChange={setActiveTab} />
 
-          {/* 4. Tab Content Area */}
-          <div className="pb-12">
+          {/* 4. Tab Content Area (Smooth transition on project or menu switch) */}
+          <div
+            key={`${selectedProjectId}-${activeTab}`}
+            className={`pb-12 animate-tabEnter transition-opacity duration-200 ${
+              isFetchingWeek ? 'opacity-70' : 'opacity-100'
+            }`}
+          >
             {activeTab === 'overview' && (
               <OverviewTab
                 project={currentProject}
@@ -611,8 +618,13 @@ export default function DashboardView() {
       <ExportModal
         isOpen={isExportOpen}
         onClose={() => setIsExportOpen(false)}
+        projectId={currentProject.rawId || currentProject.id}
         projectName={currentProject.name}
+        projectCode={currentProject.code}
+        cutoffDate={currentProject.cutoffDate}
         activeWeek={selectedWeek}
+        searchQuery={activeSearchFilter}
+        sCurveData={dynamicSCurve}
       />
 
       {/* Import Excel / CSV Modal */}

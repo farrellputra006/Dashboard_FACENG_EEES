@@ -21,6 +21,9 @@ Route::get('/storage/{path}', function ($path) {
     abort(404);
 })->where('path', '.*');
 
+Route::post('/dashboard/export-pdf', [App\Http\Controllers\DashboardController::class, 'exportPdf'])
+    ->name('dashboard.export-pdf');
+
 Route::get('/{any?}', function () {
     return view('app');
 })->where('any', '^(?!api|storage).*$')->name('login');

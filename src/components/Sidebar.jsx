@@ -1,7 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Settings, LogOut, ChevronRight, Activity, Flame, ShieldAlert, CheckCircle2, User, X, ShieldCheck, Plus, FolderPlus, FileSpreadsheet } from 'lucide-react';
+import { Settings, LogOut, ChevronRight, Activity, Flame, ShieldAlert, CheckCircle2, User, X, ShieldCheck, Plus, FolderPlus, FileSpreadsheet, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../utils/api';
 import AccountSettingsModal from './AccountSettingsModal';
 
 function getInitials(name) {
@@ -24,6 +25,31 @@ export default function Sidebar({
 }) {
   const { user, loading: userLoading, logout } = useAuth();
   const [showSettingsModal, setShowSettingsModal] = React.useState(false);
+  const [pendingUsersCount, setPendingUsersCount] = React.useState(0);
+
+  const isAdmin = user?.role === 'admin';
+
+  React.useEffect(() => {
+    if (!isAdmin) return;
+    let mounted = true;
+    const loadPendingCount = async () => {
+      try {
+        const res = await apiRequest('/api/users');
+        if (res.ok) {
+          const data = await res.json();
+          if (mounted && data.success) {
+            setPendingUsersCount(data.pending_count ?? 0);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+    loadPendingCount();
+    return () => {
+      mounted = false;
+    };
+  }, [isAdmin, showSettingsModal]);
 
   const userName = user?.name || 'Pengguna';
   const userInitials = getInitials(userName);
@@ -101,10 +127,10 @@ export default function Sidebar({
               <button
                 key={proj.id}
                 onClick={() => onSelectProject(proj.id)}
-                className={`w-full text-left p-3.5 rounded-2xl transition-all duration-200 relative group border ${
+                className={`w-full text-left p-3.5 rounded-2xl transition-all duration-200 active:scale-[0.985] relative group border ${
                   isActive
-                    ? 'border-blue-500/40 bg-blue-50/60 shadow-xs ring-1 ring-blue-500/20'
-                    : 'border-slate-200/60 bg-slate-50/50 hover:bg-slate-100/70 hover:border-slate-300'
+                    ? 'border-blue-500/40 bg-blue-50/60 shadow-xs ring-1 ring-blue-500/20 translate-x-0.5'
+                    : 'border-slate-200/60 bg-slate-50/50 hover:bg-slate-100/70 hover:border-slate-300 hover:translate-x-0.5'
                 }`}
               >
                 {isActive && (
@@ -154,7 +180,7 @@ export default function Sidebar({
       </div>
 
       {/* Standalone Tools Navigation Link */}
-      <div className="px-4 py-2.5 border-t border-slate-100 bg-white">
+      <div className="px-4 py-2.5 border-t border-slate-100 bg-white space-y-2">
         <Link
           to="/raw-data-converter"
           className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-blue-50/70 hover:bg-blue-100/80 text-blue-700 border border-blue-200/70 transition-all group"
@@ -168,6 +194,29 @@ export default function Sidebar({
           </div>
           <ChevronRight className="w-4 h-4 text-blue-500 group-hover:translate-x-0.5 transition-transform shrink-0" />
         </Link>
+
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setShowSettingsModal(true)}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-purple-50/70 hover:bg-purple-100/80 text-purple-800 border border-purple-200/70 transition-all group text-left"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Users className="w-4 h-4 text-purple-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold truncate">Approval Akun &amp; User</div>
+                <div className="text-[10px] text-purple-600/80 truncate">Manajemen Akses Admin</div>
+              </div>
+            </div>
+            {pendingUsersCount > 0 ? (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white shadow-xs shrink-0">
+                {pendingUsersCount}
+              </span>
+            ) : (
+              <ChevronRight className="w-4 h-4 text-purple-500 group-hover:translate-x-0.5 transition-transform shrink-0" />
+            )}
+          </button>
+        )}
       </div>
 
       {/* User Profile Footer */}
