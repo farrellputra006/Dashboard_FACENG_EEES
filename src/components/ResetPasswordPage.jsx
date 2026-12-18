@@ -206,7 +206,7 @@ export default function ResetPasswordPage() {
                     if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: null }));
                   }}
                   disabled={isSubmitting}
-                  placeholder="nama@energyequity.co.id"
+                  placeholder="Masukkan email terdaftar (@gmail.com / @energyequity.co.id)"
                   className={`w-full pl-10 pr-4 py-2.5 bg-white border rounded-xl text-sm text-slate-900 placeholder-slate-400 transition-all focus:outline-none focus:ring-2 ${
                     fieldErrors.email
                       ? 'border-rose-400 focus:ring-rose-400/50 bg-rose-50/20'
